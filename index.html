@@ -207,6 +207,15 @@ p{margin:0}
 .hl__ph .yr{font-size:.72rem;letter-spacing:.2em;text-transform:uppercase;color:#E6BFA8;font-weight:600;margin-top:12px}
 .hl__ph .rule{width:64px;height:2px;background:var(--gold);opacity:.7;margin:10px 0 2px}
 @media(max-width:880px){.hl__grid{grid-template-columns:1fr;gap:32px}.hl__frame{max-width:420px}}
+/* this year's pinned reel: mirrored layout, portrait 9:16 frame */
+.hl--now{background:linear-gradient(210deg,#3A1533 0%,#5A1E3A 50%,#8E2F3C 100%)}
+.hl--now .hl__grid{grid-template-columns:1.1fr .9fr}
+.hl--now .hl__frame{order:-1}
+.hl__frame--reel{aspect-ratio:9/16;width:100%;max-width:380px;justify-self:center;background:#120714}
+.hl__frame--reel video{width:100%;height:100%;object-fit:cover;display:block;background:#120714}
+.pin{display:inline-flex;align-items:center;gap:7px;align-self:flex-start;padding:5px 12px;border-radius:999px;
+  border:1px solid var(--gold);color:var(--gold);font-size:.7rem;font-weight:700;letter-spacing:.18em;text-transform:uppercase}
+@media(max-width:880px){.hl--now .hl__grid{grid-template-columns:1fr}.hl--now .hl__frame{order:0;max-width:340px}}
 
 /* ---------- connect ---------- */
 .links{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px}
@@ -433,6 +442,7 @@ p{margin:0}
     </a>
     <nav class="nav" id="nav">
       <a href="#connect">Connect</a>
+      <a href="#thisyear">This year</a>
       <a href="#lastyear">Last year</a>
       <a href="#whatson">What's on</a>
       <a href="#committee">Committee</a>
@@ -553,6 +563,21 @@ p{margin:0}
         <p>The sillier half. Committee chaos, event recaps and dance practice nobody agreed to film.</p>
         <span class="link__go">Watch <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
       </a>
+    </div>
+  </div>
+</section>
+
+<!-- ============ THIS YEAR (pinned reel) ============ -->
+<section class="section hl hl--now" id="thisyear" hidden>
+  <div class="wrap hl__grid">
+    <div class="hl__frame hl__frame--reel rv" id="nowFrame"></div>
+    <div class="hl__copy rv" data-d="1">
+      <span class="pin">📌 Pinned</span>
+      <p class="eyebrow"><svg class="spark" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0c1.6 6.6 4.8 9.8 12 12-7.2 2.2-10.4 5.4-12 12-1.6-6.6-4.8-9.8-12-12C7.2 9.8 10.4 6.6 12 0Z"/></svg>This year</p>
+      <p class="neon hl__script" id="nowScript"></p>
+      <h2 class="gold" id="nowTitle"></h2>
+      <p class="lede" id="nowBody"></p>
+      <ul class="hl__facts" id="nowFacts"></ul>
     </div>
   </div>
 </section>
@@ -824,6 +849,18 @@ const CONFIG = {
                                                  //   admin_settings. Changing this comment does NOT change the live
                                                  //   passcode — use Settings → Save passcode once signed in for that.
 
+  /* This year's pinned reel, shown above "Last year". Set video to "" to hide the section.
+     video  : an .mp4 saved next to this page (H.264 so every browser plays it)
+     poster : still shown before it's played */
+  thisYear: {
+    script : "Qawaali Night",
+    title  : "This year's Qawaali Night",
+    body   : "What a night!",
+    facts  : ["Qawaali Night", "Session 2026/27"],
+    video  : "videos/qawaali-2026.mp4",
+    poster : "videos/qawaali-2026-poster.jpg"
+  },
+
   /* Last year's headline event. Fill in at most one of these:
      - reel : an Instagram post/reel URL — it's embedded live, playable in place.
      - img  : a photo, either dropped next to this page and referenced here
@@ -983,6 +1020,22 @@ function renderEvents(){
       <div class="ev__meta">${e.time?'<span>'+esc(e.time)+'</span>':''}${e.place?'<span>'+esc(e.place)+'</span>':''}</div>
       ${e.body?'<p>'+esc(e.body)+'</p>':''}</div></article>`;
   }).join('') : `<div class="empty"><b>No events in the diary.</b>The next one usually goes up a fortnight before.</div>`;
+}
+
+/* ---- this year's pinned reel ---- */
+function renderThisYear(){
+  const t = CONFIG.thisYear || {}, sec = $('#thisyear');
+  if(!t.video){ sec.hidden = true; return; }
+  sec.hidden = false;
+  $('#nowScript').textContent = t.script || '';
+  $('#nowTitle').textContent = t.title || '';
+  $('#nowBody').textContent = t.body || '';
+  $('#nowFacts').innerHTML = (t.facts || []).map(f => `<li>${SPARK}${esc(f)}</li>`).join('');
+  const frame = $('#nowFrame');
+  if(frame.querySelector('video')) return;   // don't reset playback on re-render
+  frame.innerHTML = `<video controls playsinline preload="metadata" ${t.poster ? `poster="${esc(t.poster)}"` : ''} aria-label="${esc(t.title || 'Reel')}">
+    <source src="${esc(t.video)}" type="video/mp4">
+  </video>`;
 }
 
 /* ---- last year's highlight ---- */
@@ -1189,7 +1242,7 @@ function toast(msg){
   const el = $('#okMsg'); el.textContent = msg; el.classList.add('is-on');
   clearTimeout(toast.t); toast.t = setTimeout(()=>el.classList.remove('is-on'), 3200);
 }
-async function commit(){ await load(); renderAnnouncements(); renderEvents(); renderHighlight(); renderCrew(); renderCharity(); renderAlbumTabs(); renderGrid(); renderAdmin(); }
+async function commit(){ await load(); renderAnnouncements(); renderEvents(); renderThisYear(); renderHighlight(); renderCrew(); renderCharity(); renderAlbumTabs(); renderGrid(); renderAdmin(); }
 
 function renderAdmin(){
   $('#annAdmin').innerHTML = state.announcements.length ? state.announcements.map(a =>
@@ -1392,7 +1445,7 @@ const io = new IntersectionObserver(en => en.forEach(x => { if(x.isIntersecting)
 (async function init(){
   wireLinks();
   try{ await load(); }catch(e){ console.error('Could not load site content', e); }
-  renderAnnouncements(); renderEvents(); renderHighlight(); renderCrew(); renderCharity(); renderAlbumTabs(); renderGrid();
+  renderAnnouncements(); renderEvents(); renderThisYear(); renderHighlight(); renderCrew(); renderCharity(); renderAlbumTabs(); renderGrid();
   $$('.rv').forEach(el => io.observe(el));
 })();
 </script>
