@@ -1,25 +1,23 @@
-// PakSoc committee dashboard API.
-// Deploy: Supabase Dashboard → Edge Functions → New function "dashboard-api"
-// → paste this file → Deploy. (Or: npx supabase functions deploy dashboard-api)
+// the committee dashboard "backend"
+// this runs on supabase not on the website. every time someone on the dashboard
+// adds/deletes something it gets sent here, this checks the passcode and then does it.
 //
-// Single POST endpoint. Every request carries the shared committee passcode;
-// it's checked against admin_settings on every call (including
-// change_passcode, which is how "must know the current passcode to change
-// it" happens for free) before any write runs. Writes use the service-role
-// key (auto-injected by Supabase into every Edge Function's env), which
-// bypasses RLS — that's intentional, the passcode check IS the
-// authorization, matching the "not real security" framing already on the
-// dashboard's UI (a shared passcode is meant to keep casual visitors out,
-// not withstand a real attacker).
+// to update it: supabase -> Edge Functions -> dashboard-api -> paste this whole file -> Deploy
+// (changing this file on my laptop does NOTHING until u deploy it)
+//
+// it uses the admin key so it can change anything, thats why it checks the passcode first.
+// its not proper security tho, just stops random people messing with it
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
+// lets the website talk to this from a different address
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
-const BUCKET = 'paksoc-media';
+const BUCKET = 'paksoc-media'; // the folder where photos are saved
 
+// sends a reply back to the website
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -27,16 +25,20 @@ function json(body: unknown, status = 200) {
   });
 }
 
+// the website sends photos as a big long text string,
+// this turns it back into an actual image file
 function dataUrlToBytes(dataUrl: string) {
   const m = /^data:([^;]+);base64,(.+)$/.exec(dataUrl || '');
   if (!m) throw new Error('bad_image_data');
   return { contentType: m[1], bytes: Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)) };
 }
 
+// this runs every time the dashboard sends something
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS_HEADERS });
   if (req.method !== 'POST') return json({ ok: false, error: 'method_not_allowed' }, 405);
 
+  // read what the website sent
   let body: any;
   try {
     body = await req.json();
@@ -46,20 +48,25 @@ Deno.serve(async (req) => {
   const { action, passcode, payload = {} } = body || {};
   if (!action || typeof passcode !== 'string') return json({ ok: false, error: 'bad_request' }, 400);
 
+  // connect to the database with the admin key (supabase gives it to us automaticly)
   const admin = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
   );
 
+  // check the passcode, stop here if its wrong
   const { data: validPasscode, error: verifyErr } = await admin.rpc('verify_passcode', { input: passcode });
   if (verifyErr) return json({ ok: false, error: 'server_error', message: verifyErr.message }, 500);
   if (!validPasscode) return json({ ok: false, error: 'invalid_passcode' }, 401);
 
   try {
+    // do whatever the dashboard asked for
     switch (action) {
+      // just checking the passcode (when signing in)
       case 'verify_passcode':
         return json({ ok: true });
 
+      // ----- announcements -----
       case 'post_announcement': {
         const { title, body: text = '', date, pinned = false } = payload;
         if (!title || !date) throw new Error('title and date are required');
@@ -74,6 +81,7 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
 
+      // ----- events -----
       case 'add_event': {
         const { title, date, time = '', place = '', body: text = '' } = payload;
         if (!title) throw new Error('title is required');
@@ -88,6 +96,7 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
 
+      // ----- albums + photos -----
       case 'create_album': {
         const { name, date } = payload;
         if (!name) throw new Error('name is required');
@@ -96,6 +105,7 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
 
+      // delete the photo files first, then the album
       case 'delete_album': {
         const { id } = payload;
         const { data: photos, error: findErr } = await admin.from('photos').select('storage_path').eq('album_id', id);
@@ -107,6 +117,7 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
 
+      // save the photo with a random name so they never clash
       case 'upload_photo': {
         const { albumId, tags = [], caption = '', dataUrl } = payload;
         if (!albumId || !dataUrl) throw new Error('albumId and dataUrl are required');
@@ -119,6 +130,8 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
 
+      // ----- committee -----
+      // upsert = update it if its there already, add it if its not
       case 'set_crew_name': {
         const { memberId, name } = payload;
         if (!memberId) throw new Error('memberId is required');
@@ -158,6 +171,7 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
 
+      // ----- last year photo -----
       case 'upload_highlight': {
         const { dataUrl } = payload;
         if (!dataUrl) throw new Error('dataUrl is required');
@@ -174,6 +188,7 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
 
+      // ----- charity links -----
       case 'set_charity_field': {
         const { charityId, field, value } = payload;
         if (!charityId || !['org', 'url', 'blurb'].includes(field)) throw new Error('bad charity field');
@@ -184,6 +199,7 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
 
+      // ----- settings -----
       case 'change_passcode': {
         const { newPasscode } = payload;
         if (!newPasscode || newPasscode.length < 4) throw new Error('newPasscode must be at least 4 characters');
@@ -192,6 +208,7 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
 
+      // delete all the example stuff from seed.sql
       case 'clear_samples': {
         await admin.from('photos').delete().eq('sample', true);
         await admin.from('albums').delete().eq('sample', true);
@@ -200,10 +217,12 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
 
+      // anything else = not a real action
       default:
         return json({ ok: false, error: 'unknown_action' }, 400);
     }
   } catch (e) {
+    // something went wrong, tell the website what
     return json({ ok: false, error: 'server_error', message: e instanceof Error ? e.message : String(e) }, 500);
   }
 });
